@@ -2,7 +2,7 @@
 //
 // SHARED ROSTER: the Bestiary (same GitHub Pages site, so same browser origin)
 // can read the party straight from here: database "session-notes", store "pcs".
-// Each record: { id, campaignId, name, ancestry, classes, maxHp, ac, pp, active, deleted, updatedAt, ... }
+// Each record: { id, campaignId, name, ancestry, classes, maxHp, ac, pp, pi, active, deleted, updatedAt, ... }
 
 const DB_NAME = 'session-notes';
 const DB_VERSION = 6;

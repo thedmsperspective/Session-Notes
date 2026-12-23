@@ -308,7 +308,7 @@ const OPTIONAL_OFF = { survivalOn: false, randomOutbreaks: false, diseasesOn: fa
 const OPTIONAL_KEYS = Object.keys(OPTIONAL_OFF);
 
 function newPc(fields) {
-  return { id: uid(), campaignId: state.campaignId, name: '', ancestry: '', classes: '', player: '', maxHp: null, ac: null, pp: null,
+  return { id: uid(), campaignId: state.campaignId, name: '', ancestry: '', classes: '', player: '', maxHp: null, ac: null, pp: null, pi: null,
     active: true, deaths: [], favor: { spent: false }, order: livePcs().length, createdAt: Date.now(), ...fields };
 }
 
@@ -780,18 +780,18 @@ function viewSession() {
     <section class="card" id="sec-party">
       <h2>Party</h2>
       <div class="table-wrap"><table class="party">
-        <thead><tr><th>PC</th><th>Max HP</th><th>AC</th><th>Pass. Perc.</th><th>Diseases</th><th>Deaths</th><th>Favor of Fate</th></tr></thead>
+        <thead><tr><th>PC</th><th>Max HP</th><th>AC</th><th>Pass. Perc.</th><th>Pass. Ins.</th><th>Diseases</th><th>Deaths</th><th>Favor of Fate</th></tr></thead>
         <tbody>${rows.map(({ pc, v }) => `<tr data-pc="${pc?.id || ''}" class="${(open ? (s.absent || []).includes(pc?.id) : v.absent) ? 'absent-row' : ''}">
           <th scope="row"><span class="pc-name">${esc(v.name ?? pc?.name)}</span><span class="pc-sub">${esc(pc?.classes || '')}</span>
             ${open && pc ? `<span class="missed">${missedCount(pc.id) ? `Missed ${missedCount(pc.id)} session${missedCount(pc.id) > 1 ? 's' : ''}` : 'No sessions missed'}</span>` : ''}
             ${open && pc ? `<button class="here-btn ${(s.absent || []).includes(pc.id) ? 'away' : ''}" data-act="toggle-absent" aria-pressed="${(s.absent || []).includes(pc.id)}">${(s.absent || []).includes(pc.id) ? 'Absent' : 'Here'}</button>` : (v.absent ? '<span class="badge spent">Absent</span>' : '')}</th>
-          ${['maxHp', 'ac', 'pp'].map(k => `<td>${open && pc
-            ? `<input class="cell-input" type="number" inputmode="numeric" data-stat="${k}" value="${v[k] ?? ''}" placeholder="—" aria-label="${k}">`
+          ${['maxHp', 'ac', 'pp', 'pi'].map(k => `<td>${open && pc
+            ? `<input class="cell-input" type="number" inputmode="numeric" data-stat="${k}" value="${v[k] ?? ''}" placeholder="—" aria-label="${({ maxHp: 'Max HP', ac: 'AC', pp: 'Passive Perception', pi: 'Passive Insight' })[k]} for ${esc(pc.name)}">`
             : `<span class="cell-val">${v[k] ?? '—'}</span>`}</td>`).join('')}
           <td class="dis-cell">${open && pc ? diseaseSummary(pc.id) : esc(v.diseases || '—')}</td>
           <td><span class="deaths">${open && pc ? pc.deaths.length : (v.deaths ?? 0)}</span>${open && pc ? `<button class="mini-btn" data-act="death" title="Log a death" aria-label="Log a death for ${esc(pc.name)}">+</button>` : ''}</td>
           <td>${open && pc ? favorBadge(pc) : (v.favorSpent ? '<span class="badge spent">Spent</span>' : '<span class="badge avail">Available</span>')}</td>
-        </tr>`).join('') || `<tr><td colspan="7" class="muted">${open ? 'No active characters. Add them on the Party tab.' : `The party's stats weren't recorded for this session.${absentNames(s) ? ` Absent: ${esc(absentNames(s))}.` : ''}`}</td></tr>`}</tbody>
+        </tr>`).join('') || `<tr><td colspan="8" class="muted">${open ? 'No active characters. Add them on the Party tab.' : `The party's stats weren't recorded for this session.${absentNames(s) ? ` Absent: ${esc(absentNames(s))}.` : ''}`}</td></tr>`}</tbody>
       </table></div>
       ${open ? '' : '<p class="muted small">Stats as they were when this session ended.</p>'}
     </section>
@@ -852,7 +852,7 @@ function viewParty() {
         </div>
       </div>
       <div class="stat-row">
-        ${[['maxHp', 'Max HP'], ['ac', 'AC'], ['pp', 'Pass. Perc.']].map(([k, l]) => `<label class="stat"><span>${l}</span><input class="cell-input" type="number" inputmode="numeric" data-stat="${k}" value="${p[k] ?? ''}" placeholder="—"></label>`).join('')}
+        ${[['maxHp', 'Max HP'], ['ac', 'AC'], ['pp', 'Pass. Perc.'], ['pi', 'Pass. Ins.']].map(([k, l]) => `<label class="stat"><span>${l}</span><input class="cell-input" type="number" inputmode="numeric" data-stat="${k}" value="${p[k] ?? ''}" placeholder="—"></label>`).join('')}
         <div class="stat"><span>Deaths</span><b class="deaths big">${p.deaths.length}</b></div>
         <div class="stat"><span>Sessions missed</span><b class="deaths big">${missedCount(p.id)}</b></div>
         <div class="stat"><span>Favor of Fate</span>${favorBadge(p)}</div>
@@ -992,7 +992,7 @@ async function startSession(number) {
   state.sessionId = s.id;
 }
 function snapshotParty(absent = openSessionNow()?.absent || []) {
-  return activePcs().map(p => ({ pcId: p.id, name: p.name, maxHp: p.maxHp, ac: p.ac, pp: p.pp, deaths: p.deaths.length, favorSpent: !!p.favor?.spent, absent: absent.includes(p.id),
+  return activePcs().map(p => ({ pcId: p.id, name: p.name, maxHp: p.maxHp, ac: p.ac, pp: p.pp, pi: p.pi, deaths: p.deaths.length, favorSpent: !!p.favor?.spent, absent: absent.includes(p.id),
     diseases: openCases(p.id).map(c => `${disById(c.diseaseId)?.name || '?'}${c.state === 'incubating' ? ' (incubating)' : ` (stage ${c.stage})`}`).join(', ') || '—' }));
 }
 async function endSession(s) { s.party = snapshotParty(s.absent || []); s.endAt = now(); await save('sessions', s); }
@@ -1027,7 +1027,7 @@ function openPc(pc) {
   const f = $('#pcForm');
   f.reset();
   $('#pcTitle').textContent = pc ? `Edit ${pc.name}` : 'Add a character';
-  for (const k of ['name', 'ancestry', 'classes', 'player', 'maxHp', 'ac', 'pp', 'immunity']) f[k].value = pc?.[k] ?? '';
+  for (const k of ['name', 'ancestry', 'classes', 'player', 'maxHp', 'ac', 'pp', 'pi', 'immunity']) f[k].value = pc?.[k] ?? '';
   $('#pcDlg').returnValue = '';
   $('#pcDlg').showModal();
 }
@@ -1036,7 +1036,7 @@ $('#pcDlg').addEventListener('close', async () => {
   const f = $('#pcForm');
   const pc = editPc || newPc({});
   for (const k of ['name', 'ancestry', 'classes', 'player']) pc[k] = f[k].value.trim();
-  for (const k of ['maxHp', 'ac', 'pp', 'immunity']) pc[k] = f[k].value === '' ? null : +f[k].value;
+  for (const k of ['maxHp', 'ac', 'pp', 'pi', 'immunity']) pc[k] = f[k].value === '' ? null : +f[k].value;
   if (!pc.name) return;
   await save('pcs', pc);
   render();
@@ -2078,7 +2078,7 @@ async function combineCampaigns(keep, other) {
     const kp = keepPcs.find(p => fold(p.name) === fold(op.name));
     if (kp) {
       map[op.id] = kp.id;
-      for (const k of ['ancestry', 'classes', 'player', 'maxHp', 'ac', 'pp', 'immunity']) if ((kp[k] == null || kp[k] === '') && op[k] != null && op[k] !== '') kp[k] = op[k];
+      for (const k of ['ancestry', 'classes', 'player', 'maxHp', 'ac', 'pp', 'pi', 'immunity']) if ((kp[k] == null || kp[k] === '') && op[k] != null && op[k] !== '') kp[k] = op[k];
       const ids = new Set(kp.deaths.map(d => d.id)); kp.deaths = [...kp.deaths, ...op.deaths.filter(d => !ids.has(d.id))];
       if (!kp.favor?.spent && op.favor?.spent) kp.favor = op.favor;
       kp.learned = [...(kp.learned || []), ...(op.learned || [])];
@@ -2202,7 +2202,7 @@ async function linkParty() {
     }
     if (!pc) {
       await save('pcs', newPc({ name: ch.name || 'Unnamed', charId: ch.id, ancestry: ch.race || '', classes: ch.classes || '', player: ch.player || '',
-        maxHp: ch.maxHp || null, ac: ch.ac || null, pp: ch.pp || null }));
+        maxHp: ch.maxHp || null, ac: ch.ac || null, pp: ch.pp || null, pi: ch.pi || null }));
       changed = true; continue;
     }
     if (ch.name && pc.name !== ch.name) { pc.name = ch.name; await save('pcs', pc); changed = true; }
@@ -2250,7 +2250,7 @@ async function partyFromSheets(data) {
     if (!p) continue;
     if (s.story) (state.sheetStory ||= new Map()).set(p.id, s.story); // Backstory and goals, for the Arcs tab
     let ch = false;
-    for (const [k, v] of [['maxHp', s.maxHp], ['ac', s.ac], ['pp', s.pp]]) if (v && p[k] !== v) { p[k] = v; ch = true; }
+    for (const [k, v] of [['maxHp', s.maxHp], ['ac', s.ac], ['pp', s.pp], ['pi', s.pi]]) if (v && p[k] !== v) { p[k] = v; ch = true; }
     if (ch) { await save('pcs', p); n++; }
   }
   if (n) render();
