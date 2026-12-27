@@ -2896,9 +2896,9 @@ function viewLoot() {
   };
   const pcs = livePcs().filter(p => p.active !== false);
   const who = id => state.pcs.find(p => p.id === id)?.name || 'someone';
-  const giveSel = l => `<select class="sm-select" data-lootto="${l.id}" aria-label="Give to"><option value="">Give to…</option>${pcs.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}${l.kind === 'coins' && pcs.length > 1 ? '<option value="split">Split evenly</option>' : ''}</select>`;
+  const giveSel = l => `<select class="sm-select" data-lootto="${l.id}" aria-label="Give to"><option value="">Give to…</option>${pcs.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}${l.kind === 'coins' && pcs.length > 1 ? '<option value="split">Split evenly</option>' : ''}${l.kind === 'coins' && suiteNow().core?.currentTable?.()?.id ? '<option value="treasury">Into the party treasury</option>' : ''}</select>`;
   const card = l => {
-    const given = l.given ? `<span class="pill arc-done">${l.kind === 'coins' && l.given.to === 'split' ? 'Split evenly' : `Given to ${esc(who(l.given.to))}`} · ${new Date(l.given.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>` : '';
+    const given = l.given ? `<span class="pill arc-done">${l.kind === 'coins' && l.given.to === 'split' ? 'Split evenly' : l.given.to === 'treasury' ? 'In the party treasury' : `Given to ${esc(who(l.given.to))}`} · ${new Date(l.given.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>` : '';
     if (l.kind === 'coins') return `<li class="loot coins" data-loot="${l.id}"><div class="loot-main"><b>🪙 ${esc(coinText(l.coins))}</b> ${given}</div>
       <div class="row-btns">${l.given ? '' : giveSel(l)}<button class="btn small ghost" data-lt="editcoins">Edit</button><button class="icon-btn" data-lt="del" aria-label="Remove">✕</button></div></li>`;
     return `<li class="loot" data-loot="${l.id}"><div class="loot-main"><b>${esc(l.name || 'Something')}</b>${Number(l.qty) > 1 ? ` ×${Number(l.qty)}` : ''}
@@ -2981,6 +2981,16 @@ async function coinsForm(l = null) {
   });
   d.showModal();
 }
+// Loot coins into the party treasury (made by this DM device, under the table)
+async function toTreasury(l) {
+  const { core } = suiteNow(), tid = core?.currentTable?.()?.id;
+  if (!tid || core?.tableRole?.() !== 'dm') return { ok: false, why: "pick your table in the launcher first" };
+  let p = core.signedIn?.(''); if (!p && core.refreshNow) p = await core.refreshNow().catch(() => null);
+  if (!p?.value) return { ok: false, why: 'sign in to Google first' };
+  const [T, TR] = await Promise.all([core.tables(), import('/core/treasury.js')]);
+  const note = ['Loot', l.chapter, l.place].filter(Boolean).join(' · ');
+  return TR.change(T, p.value, tid, { id: `loot-${l.id}`, op: 'add', coins: l.coins, note, dm: true });
+}
 // Split coins evenly: each kind of coin divided, the leftovers going one at a time down the party
 function splitCoins(coins, ids) {
   const shares = Object.fromEntries(ids.map(id => [id, {}]));
@@ -3018,6 +3028,14 @@ $('#view').addEventListener('change', async e => {
   if (!t.dataset.lootto || !t.value) return;
   const l = state.loot.find(x => x.id === t.dataset.lootto); if (!l || l.given) return;
   const pcs = livePcs().filter(p => p.active !== false);
+  if (t.value === 'treasury') {
+    // the whole lot into the party's shared purse (the Character Sheet shows it to everyone at the table)
+    if (!(await confirmBox(`Put ${coinText(l.coins)} in the party treasury?`, "Everyone at the table sees it there; the party's treasurer looks after it.", 'Put it in'))) { render(); return; }
+    const r = await toTreasury(l).catch(e => ({ ok: false, why: e.message }));
+    if (!r.ok) { toast(`Not done: ${r.why || "couldn't reach your table"}.`); render(); return; }
+    l.given = { to: 'treasury', at: Date.now() };
+    await save('loot', l); render(); toast('Coins are in the party treasury.'); return;
+  }
   if (t.value === 'split') {
     if (!(await confirmBox(`Split ${coinText(l.coins)} evenly?`, `Between ${pcs.map(p => p.name).join(', ')}. It goes straight into their purses.`, 'Split'))) { render(); return; }
     l.given = { to: 'split', at: Date.now(), shares: splitCoins(l.coins, pcs.map(p => p.id)) };
