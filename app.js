@@ -5,6 +5,7 @@ import { initSync, suiteNow } from './sync.js';
 import * as W from './weather.js';
 import * as H from './health.js';
 import * as T from './downtime.js';
+import * as TT from './training.js';
 import * as O from './outbreaks.js';
 
 const APP_VERSION = '2.0.0';
@@ -102,6 +103,8 @@ function surv(p) {
 const survivalOn = () => campaign().survivalOn !== false;
 const diseasesOn = () => campaign().diseasesOn !== false;
 const trainingOn = () => campaign().trainingOn !== false;
+// The Training Rules' tables (activities, trainer quirks, scenes): the DM's own, kept with the campaign in their data
+const ttables = () => campaign()?.trainingTables || null;
 const brokerOn = () => campaign().brokerOn !== false;
 // The item broker's name (a campaign setting): who finds buyers and sellers for magic items
 const broker = () => campaign()?.brokerName || 'The broker';
@@ -196,9 +199,14 @@ async function processDowntime() {
     if (t.state !== 'active') continue;
     const st = T.trainingStatus(t, now());
     if (st.done >= st.total) {
-      t.state = 'complete'; t.completedAt = st.finishAt; await save('training', t);
+      t.state = 'complete'; t.completedAt = st.finishAt; t.showcaseDue = true; await save('training', t);
       const p = state.pcs.find(x => x.id === t.pcId);
-      if (p) { p.learned = [...(p.learned || []), { at: st.finishAt, text: `${t.what} (${T.KINDS[t.kind].label})` }]; await save('pcs', p); }
+      if (p) {
+        p.learned = [...(p.learned || []), { at: st.finishAt, text: `${t.what} (${T.KINDS[t.kind].label})`, trainId: t.id }];
+        // a trainer who saw them through a full training period becomes a contact
+        if (t.trainer !== 'none' && !t.partyMember && t.trainerName) p.contacts = [...(p.contacts || []).filter(x => x.trainId !== t.id), { id: uid(), name: t.trainerName, place: t.trainerPlace || '', quirk: t.quirk || '', what: t.what, at: st.finishAt, trainId: t.id }];
+        await save('pcs', p);
+      }
       toast(`${p?.name || 'Someone'} finished training: ${t.what}.`);
     }
   }
@@ -627,20 +635,27 @@ function trainingCard() {
   const list = campaignTraining();
   const active = list.filter(t => t.state === 'active').sort((a, b) => T.trainingStatus(a, now()).finishAt - T.trainingStatus(b, now()).finishAt);
   const done = list.filter(t => t.state === 'complete').sort((a, b) => b.completedAt - a.completedAt);
+  // finished, waiting on the optional showcase roll (training from before the Training Rules isn't asked)
+  const waiting = done.filter(t => t.showcaseDue && !t.showcase && !t.showcaseSkipped);
   const row = t => {
-    const st = T.trainingStatus(t, now()), left = st.total - st.done;
+    const st = T.trainingStatus(t, now()), left = st.total - st.done, sc = TT.scenes(t, st.frac);
     return `<li class="train" data-train="${t.id}">
-      <div class="train-top"><b>${esc(pcName(t.pcId))}</b>: ${esc(t.what)} <span class="muted small">(${T.KINDS[t.kind].label}, ${esc(t.ability)} ${t.mod >= 0 ? '+' : ''}${t.mod})</span>
-        ${st.paused ? '<span class="badge">Paused</span>' : ''}</div>
+      <div class="train-top"><b>${esc(pcName(t.pcId))}</b>: ${esc(t.what)}${t.activity ? `: <i>${esc(t.activity)}</i>` : ''} <span class="muted small">(${T.KINDS[t.kind].label}, ${esc(t.ability)} ${t.mod >= 0 ? '+' : ''}${t.mod})</span>
+        ${st.paused ? '<span class="badge">Paused</span>' : ''}${sc.owed ? `<span class="badge due-badge">Training scene due</span>` : ''}</div>
       <div class="bar" role="progressbar" aria-valuenow="${Math.round(st.frac * 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${(st.frac * 100).toFixed(1)}%"></i></div>
       <div class="train-meta small">${C.fmtSpan(left)} left · finishes ${esc(C.fmtShort(st.finishAt))}${st.paused ? ' if resumed now' : ''} · ${T.KINDS[t.kind].hours} hours a day · ${esc(T.TRAINERS[t.trainer].label)}${t.trainerName ? ` (${esc(t.trainerName)})` : ''} · ${t.costPerDay ? `${T.fmtGp(t.costPerDay)} a day, ${T.fmtGp(t.costPerDay * t.days)} in all` : 'no fee'}</div>
-      <div class="case-btns"><button class="btn small" data-act="train-edit">Edit</button><button class="btn small" data-act="train-pause">${st.paused ? 'Resume' : 'Pause'}</button><button class="link-btn" data-act="train-remove">Remove</button></div>
+      ${t.trainerName && (t.trainerPlace || t.quirk) ? `<div class="train-meta small">${esc(t.trainerName)}${t.trainerPlace ? ` in ${esc(t.trainerPlace)}` : ''}${t.quirk ? `: ${esc(t.quirk)}` : ''}</div>` : ''}
+      ${(t.scenes || []).length ? `<ul class="scene-list small">${t.scenes.map(x => `<li><b>Week ${x.week}</b> ${esc(x.text)}${x.note ? ` <span class="muted">· ${esc(x.note)}</span>` : ''}</li>`).join('')}</ul>` : ''}
+      <div class="case-btns"><button class="btn small" data-act="train-edit">Edit</button><button class="btn small" data-act="train-pause">${st.paused ? 'Resume' : 'Pause'}</button><button class="btn small" data-act="train-scene">Training scene (${sc.had} of ${sc.n})</button><button class="link-btn" data-act="train-remove">Remove</button></div>
     </li>`;
   };
   return `<section class="card" id="sec-training">
     <div class="card-head"><h2>Downtime training</h2><span class="muted small">Table rule</span><button class="btn small push" data-act="train-new">Start training</button></div>
     ${active.length ? `<ul class="train-list">${active.map(row).join('')}</ul>` : '<p class="muted">No one is training.</p>'}
-    ${done.length ? `<details class="done-list"><summary>Finished (${done.length})</summary><ul>${done.map(t => `<li>${esc(pcName(t.pcId))}: ${esc(t.what)} <span class="muted small">· ${esc(C.fmtShort(t.completedAt))}</span></li>`).join('')}</ul></details>` : ''}
+    ${waiting.length ? `<ul class="train-list">${waiting.map(t => `<li class="train" data-train="${t.id}"><div class="train-top"><b>${esc(pcName(t.pcId))}</b> finished ${esc(t.what)} <span class="badge due-badge">Showcase roll</span></div>
+      <div class="train-meta small">Optional, upside only: they roll ${esc(t.check || 'the activity\'s check')} with their bonus from before the training.</div>
+      <div class="case-btns"><button class="btn small primary" data-act="train-showcase">Enter the roll</button><button class="link-btn" data-act="train-noshow">Skip it</button></div></li>`).join('')}</ul>` : ''}
+    ${done.length ? `<details class="done-list"><summary>Finished (${done.length})</summary><ul>${done.map(t => `<li>${esc(pcName(t.pcId))}: ${esc(t.what)} <span class="muted small">· ${esc(C.fmtShort(t.completedAt))}${t.showcase ? ` · showcase ${t.showcase.total}${t.showcase.nat20 ? ' (natural 20)' : ''}: ${esc(t.showcase.text)}${t.showcase.move ? ` (“${esc(t.showcase.move)}”)` : ''}` : ''}</span></li>`).join('')}</ul></details>` : ''}
   </section>`;
 }
 
@@ -863,7 +878,9 @@ function viewParty() {
           ${deaths.length ? `<ol class="death-list">${deaths.map(d => `<li><b>${esc(C.fmtShort(d.at))}</b> ${esc(d.note || 'No details')}${d.favor ? ' <span class="badge spent">Revived by Favor of Fate</span>' : ''} <button class="link-btn" data-act="del-death" data-id="${d.id}" aria-label="Remove this death">Remove</button></li>`).join('')}</ol>` : '<p class="muted small">None yet.</p>'}
           <button class="btn small" data-act="death">Log a death</button>
         </div>
-        ${(p.learned || []).length ? `<div><h3>Training finished</h3><ul class="death-list">${p.learned.map(l => `<li><b>${esc(C.fmtShort(l.at))}</b> ${esc(l.text)}</li>`).join('')}</ul></div>` : ''}
+        ${(p.learned || []).length ? `<div><h3>Training finished</h3><ul class="death-list">${p.learned.map(l => { const tr = l.trainId && state.training.find(x => x.id === l.trainId); return `<li><b>${esc(C.fmtShort(l.at))}</b> ${esc(l.text)}${tr?.showcase?.move ? ` <span class="badge">“${esc(tr.showcase.move)}”</span>` : ''}</li>`; }).join('')}</ul></div>` : ''}
+        ${(p.contacts || []).length ? `<div><h3>Contacts</h3><ul class="death-list">${p.contacts.map(k => `<li><b>${esc(k.name)}</b>${k.place ? ` in ${esc(k.place)}` : ''} <span class="muted small">· trained them in ${esc(k.what)}${k.quirk ? ` · ${esc(k.quirk)}` : ''}</span>${k.favor ? ' <span class="badge">Owes a favor</span>' : ''}</li>`).join('')}</ul>
+          <p class="muted small">Once per visit to their town: advice, a rumor or a small favor.</p></div>` : ''}
         <div>
           <h3>Favor of Fate</h3>
           ${p.favor?.spent
@@ -1372,7 +1389,7 @@ $('#pastDlg').addEventListener('close', async () => {
 let editTrain = null, startTouched = false;
 function openTraining(t = null) {
   editTrain = t; startTouched = false;
-  const f = $('#trainForm'); f.reset();
+  const f = $('#trainForm'); f.reset(); f.check.dataset.typed = t?.check ? '1' : '';
   $('#trainTitle').textContent = t ? 'Edit training' : 'Start training';
   $('#trainSave').textContent = t ? 'Save changes' : 'Start training';
   $('#trainEditNote').hidden = !t;
@@ -1380,13 +1397,18 @@ function openTraining(t = null) {
   $('#trainKind').innerHTML = Object.entries(T.KINDS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
   $('#trainTrainer').innerHTML = Object.entries(T.TRAINERS).map(([k, v]) => `<option value="${k}" ${k === 'none' ? 'selected' : ''}>${esc(v.label)}</option>`).join('');
   f.mod.value = 0; $('#trainStart').innerHTML = pickerHTML('ts', t ? t.startAt : now());
+  const quirks = ttables()?.quirks || [];
+  $('#trainQuirk').innerHTML = `<option value="">${quirks.length ? 'None yet' : 'No quirks: import your training tables in Settings'}</option>${quirks.map((q, i) => `<option value="${esc(q)}">${i + 1}. ${esc(q)}</option>`).join('')}`
+    + (t?.quirk && !quirks.includes(t.quirk) ? `<option value="${esc(t.quirk)}">${esc(t.quirk)}</option>` : '');
   if (t) {
     if (!activePcs().some(p => p.id === t.pcId)) $('#trainPc').insertAdjacentHTML('beforeend', `<option value="${t.pcId}">${esc(pcName(t.pcId))}</option>`);
     f.pc.value = t.pcId; f.kind.value = t.kind; trainKindChanged();
     if (t.sub) f.sub.value = t.sub;
     f.what.value = t.what; trainWhatChanged();
     f.ability.value = t.ability; f.mod.value = t.mod; f.trainer.value = t.trainer; f.trainerName.value = t.trainerName || ''; f.partyMember.checked = !!t.partyMember;
-    f.cost.value = t.costPerDay || 0; trainPreview();
+    f.cost.value = t.costPerDay || 0;
+    f.activity.value = t.activity || ''; f.check.value = t.check || ''; f.trainerPlace.value = t.trainerPlace || ''; f.quirk.value = t.quirk || '';
+    trainActs(); trainPreview();
   } else trainKindChanged();
   $('#trainDlg').returnValue = ''; $('#trainDlg').showModal();
 }
@@ -1422,7 +1444,46 @@ function trainWhatChanged() {
   const rules = { language: 'At least 4 hours a day studying and practicing the language.', skill: 'At least 2 hours a day.', tool: 'At least 2 hours a day.', weapon: 'At least 2 hours a day.',
     save: 'At least 3 hours a day practicing that save. Your price table has no cost for saving throws, so set one.', ability: 'At least 8 hours a day. Raises the score by 1. A trainer must be proficient in that ability\'s saving throw.' };
   $('#trainRule').textContent = `${rules[k]} A party member can train them if they're proficient in it. Travel time counts toward the hours.`;
+  trainActs();
   trainCostDefault();
+}
+// The Activity Menu (from the DM's tables): the rows that fit, each with its in-town and on-the-road activity
+let actRows = [];
+function trainActs() {
+  const f = $('#trainForm'), tt = ttables();
+  const t = { kind: f.kind.value, what: f.what?.value || '', sub: $('#trainSubWrap').hidden ? '' : f.sub.value, ability: f.ability.value };
+  const { fit, rest } = TT.activitiesFor(tt, t);
+  actRows = [...fit, ...rest];
+  const box = $('#trainActs');
+  if (!TT.hasTables(tt)) box.innerHTML = '<p class="muted small">Import your training tables in Settings to pick from your Activity Menu here. Or type the activity below.</p>';
+  else if (!actRows.length) box.innerHTML = '<p class="muted small">Nothing in your Activity Menu for this. Type the activity below.</p>';
+  else {
+    const one = (a, i) => `<div class="act-row"><div class="act-name"><b>${esc(a.name)}</b>${a.trainers ? ` <span class="muted small">· trainers: ${esc(a.trainers)}</span>` : ''}${a.check ? ` <span class="muted small">· showcase: ${esc(a.check)}</span>` : ''}</div>
+      ${a.town ? `<button type="button" class="act-btn" data-act-i="${i}" data-act-w="town"><span class="muted small">In town</span> ${esc(a.town)}</button>` : ''}
+      ${a.road ? `<button type="button" class="act-btn" data-act-i="${i}" data-act-w="road"><span class="muted small">On the road</span> ${esc(a.road)}</button>` : ''}</div>`;
+    box.innerHTML = fit.map((a, i) => one(a, i)).join('')
+      + (rest.length ? `<details class="act-more"><summary class="small">Other ${esc(T.KINDS[t.kind === 'save' ? 'ability' : t.kind]?.label || '')} rows (${rest.length})</summary>${rest.map((a, i) => one(a, fit.length + i)).join('')}</details>` : '');
+  }
+  // the showcase check follows the best fit, unless typed
+  if (fit[0] && !f.check.dataset.typed) f.check.value = fit[0].check || '';
+  trainWarn();
+}
+$('#trainActs').addEventListener('click', e => {
+  const b = e.target.closest('[data-act-i]'); if (!b) return;
+  const a = actRows[+b.dataset.actI], f = $('#trainForm'); if (!a) return;
+  f.activity.value = b.dataset.actW === 'road' ? a.road : a.town;
+  if (!f.check.dataset.typed) f.check.value = a.check || '';
+  $('#trainActs').querySelectorAll('.act-btn').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+});
+$('#trainForm').check.addEventListener('input', e => { e.target.dataset.typed = e.target.value ? '1' : ''; });
+// Your rules: one improvement at a time, and some things can't be self-trained
+function trainWarn() {
+  const f = $('#trainForm'), out = [];
+  const busy = campaignTraining().find(x => x.state === 'active' && x.pcId === f.pc.value && x.id !== editTrain?.id);
+  if (busy) out.push(`${pcName(f.pc.value)} is already training ${busy.what}. Your rules say one improvement at a time: pause that one first.`);
+  const need = f.trainer.value === 'none' ? TT.needsTeacher(ttables(), { what: f.what?.value || '', sub: $('#trainSubWrap').hidden ? '' : f.sub.value }) : '';
+  if (need) out.push(`${need} always needs a teacher. It can't be self-trained.`);
+  $('#trainWarn').hidden = !out.length; $('#trainWarn').textContent = out.join(' ');
 }
 function trainCostDefault() {
   const f = $('#trainForm');
@@ -1451,7 +1512,8 @@ $('#trainForm').addEventListener('change', e => {
   const n = e.target.name;
   if (n === 'kind') trainKindChanged();
   else if (n === 'what') trainWhatChanged();
-  else if (n === 'sub' || n === 'trainer' || n === 'partyMember') { applyLeft(); trainCostDefault(); }
+  else if (n === 'sub' || n === 'trainer' || n === 'partyMember') { applyLeft(); if (n === 'sub') trainActs(); trainWarn(); trainCostDefault(); }
+  else if (n === 'pc') { trainWarn(); trainPreview(); }
   else trainPreview();
 });
 // Work the start date out from the time left.
@@ -1474,7 +1536,7 @@ $('#trainDlg').addEventListener('close', async () => {
     const t = editTrain, days = T.trainingDays(+f.mod.value, f.trainer.value);
     const newStart = startTouched ? trainStartAt() : editedStart(days);
     Object.assign(t, { pcId: f.pc.value, kind: f.kind.value, what, sub: $('#trainSubWrap').hidden ? null : f.sub.value, ability: f.ability.value, mod: +f.mod.value || 0,
-      trainer: f.trainer.value, trainerName: f.trainerName.value.trim(), partyMember: f.partyMember.checked, costPerDay: f.cost.value === '' ? 0 : +f.cost.value, days, startAt: newStart });
+      trainer: f.trainer.value, trainerName: f.trainerName.value.trim(), partyMember: f.partyMember.checked, costPerDay: f.cost.value === '' ? 0 : +f.cost.value, days, startAt: newStart, ...trainExtras(f) });
     if (startTouched) { t.pausedTotal = 0; t.pausedAt = null; }
     await save('training', t);
     const st = T.trainingStatus(t, now());
@@ -1484,12 +1546,85 @@ $('#trainDlg').addEventListener('close', async () => {
   const t = { id: uid(), campaignId: state.campaignId, pcId: f.pc.value, kind: f.kind.value, what: f.kind.value === 'language' && f.sub.value ? `${what}` : what,
     sub: $('#trainSubWrap').hidden ? null : f.sub.value, ability: f.ability.value, mod: +f.mod.value || 0, trainer: f.trainer.value, trainerName: f.trainerName.value.trim(),
     partyMember: f.partyMember.checked, costPerDay: f.cost.value === '' ? 0 : +f.cost.value, days: T.trainingDays(+f.mod.value, f.trainer.value),
-    startAt: trainStartAt(), pausedAt: null, pausedTotal: 0, state: 'active', createdAt: Date.now() };
+    startAt: trainStartAt(), pausedAt: null, pausedTotal: 0, state: 'active', createdAt: Date.now(), scenes: [], ...trainExtras(f) };
   await save('training', t);
   const fin = t.startAt + t.days * C.DAY;
   toast(fin > now() ? `${pcName(t.pcId)}: ${t.what}. ${C.fmtSpan(fin - now())} left, finishing ${C.fmtShort(fin)}.` : `${pcName(t.pcId)} has already finished ${t.what}.`);
   await processDowntime(); render();
 });
+
+function trainExtras(f) {
+  return { activity: f.activity.value.trim().slice(0, 200), check: f.check.value.trim().slice(0, 80), trainerPlace: f.trainerPlace.value.trim().slice(0, 80), quirk: f.quirk.value.slice(0, 300) };
+}
+
+// ---------- a training scene: the DM rolls, then taps the line (on the general table or the one for this training)
+function trainingScene(t) {
+  const tt = ttables(), type = TT.sceneType(t), st = T.trainingStatus(t, now());
+  const week = Math.max(1, Math.ceil(st.done / (7 * C.DAY)) || 1);
+  const tables = ['general', type].filter(k => (tt?.scenes?.[k] || []).length);
+  const d = document.createElement('dialog'); d.className = 'dlg-wrap';
+  let cur = tables[0] || '';
+  const draw = () => {
+    const list = tt?.scenes?.[cur] || [], die = list.length;
+    d.querySelector('.scene-body').innerHTML = !tables.length ? '<p class="muted">Import your training tables in Settings to pick a scene here. Or type one below.</p>'
+      : `<div class="seg-row">${tables.map(k => `<button type="button" class="btn small" data-tab="${k}" aria-pressed="${k === cur}">${esc(tt.sceneNames?.[k] || k)} (d${(tt.scenes[k] || []).length})</button>`).join('')}</div>
+        <p class="muted small">Roll a d${die} and tap what you rolled.</p>
+        <ol class="scene-pick">${list.map((x, i) => `<li><button type="button" class="act-btn" data-n="${i + 1}"><b>${i + 1}</b> ${esc(x)}</button></li>`).join('')}</ol>`;
+  };
+  d.innerHTML = `<form method="dialog" class="dlg"><h2>Training scene: ${esc(pcName(t.pcId))}, ${esc(t.what)}</h2>
+    <p class="muted small">Week ${week}. A scene never costs time, gold or progress.</p><div class="scene-body"></div>
+    <label class="field"><span>The scene</span><textarea name="text" rows="2" placeholder="Pick one above, or write your own"></textarea></label>
+    <label class="field"><span>What came of it (optional)</span><input name="note" autocomplete="off" placeholder="Met a dwarf bookie, now a contact"></label>
+    <div class="row"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Save the scene</button></div></form>`;
+  document.body.append(d); draw();
+  d.addEventListener('click', e => {
+    const tab = e.target.closest('[data-tab]'); if (tab) { cur = tab.dataset.tab; draw(); return; }
+    const n = e.target.closest('[data-n]'); if (!n) return;
+    d.querySelector('[name=text]').value = tt.scenes[cur][+n.dataset.n - 1];
+    d.querySelectorAll('[data-n]').forEach(x => x.setAttribute('aria-pressed', String(x === n)));
+    d.dataset.pick = `${cur}:${n.dataset.n}`;
+  });
+  d.addEventListener('close', async () => {
+    const text = d.querySelector('[name=text]').value.trim(), note = d.querySelector('[name=note]').value.trim(), pick = d.dataset.pick || '';
+    if (d.returnValue === 'ok' && text) {
+      t.scenes = [...(t.scenes || []), { at: now(), week, text: text.slice(0, 500), note: note.slice(0, 200), ...(pick ? { table: pick.split(':')[0], n: +pick.split(':')[1] } : {}) }];
+      await save('training', t); render(); toast('Scene saved.');
+    }
+    d.remove();
+  }, { once: true });
+  d.showModal();
+}
+// ---------- the showcase roll: the player rolls, the DM enters the total, the reward follows (upside only)
+function trainingShowcase(t) {
+  const d = document.createElement('dialog'); d.className = 'dlg-wrap';
+  d.innerHTML = `<form method="dialog" class="dlg"><h2>Showcase roll: ${esc(pcName(t.pcId))}</h2>
+    <p class="muted small">${esc(t.what)}${t.activity ? `: ${esc(t.activity)}` : ''}. They roll ${esc(t.check || "the activity's check")} with their bonus from before the training. Upside only: a low roll just means nothing extra.</p>
+    <div class="field-row"><label class="field"><span>Their total</span><input name="total" type="number" inputmode="numeric" required></label>
+      <label class="check" style="align-self:end"><input type="checkbox" name="nat20"> <span>A natural 20</span></label></div>
+    <div class="preview" id="scOut"></div>
+    <label class="field" id="scMoveWrap" hidden><span>Their signature move (they name it)</span><input name="move" autocomplete="off" placeholder="Gwyn's Hook"></label>
+    <div class="row"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Save</button></div></form>`;
+  document.body.append(d);
+  const f = d.querySelector('form'), solo = t.trainer === 'none';
+  const show = () => {
+    const r = TT.showcase(f.total.value, f.nat20.checked, !solo);
+    d.querySelector('#scOut').innerHTML = f.total.value === '' && !f.nat20.checked ? '' : `<b>${esc(r.text)}.</b>${solo && (Number(f.total.value) >= 20 || f.nat20.checked) ? ' (Trained alone: no trainer to owe them a favor.)' : ''}`;
+    d.querySelector('#scMoveWrap').hidden = !r.move;
+  };
+  f.addEventListener('input', show);
+  d.addEventListener('close', async () => {
+    if (d.returnValue === 'ok' && (f.total.value !== '' || f.nat20.checked)) {
+      const r = TT.showcase(f.total.value, f.nat20.checked, !solo);
+      t.showcase = { total: Number(f.total.value) || 0, nat20: f.nat20.checked, text: r.text, inspiration: r.inspiration, favor: r.favor, move: r.move ? f.move.value.trim().slice(0, 60) : '' };
+      await save('training', t);
+      // a favor is owed by the trainer contact
+      if (r.favor) { const p = state.pcs.find(x => x.id === t.pcId), k = (p?.contacts || []).find(x => x.trainId === t.id); if (k) { k.favor = true; await save('pcs', p); } }
+      render(); toast(r.inspiration ? `${pcName(t.pcId)}: ${r.text}.` : 'Nothing extra this time. The training still counts.');
+    }
+    d.remove();
+  }, { once: true });
+  d.showModal(); f.total.focus();
+}
 
 // ---------- the item broker's dialog
 let tradeKind = 'buy';
@@ -1752,6 +1887,9 @@ $('#view').addEventListener('click', async e => {
     }
     // ----- training
     case 'train-new': openTraining(); return;
+    case 'train-scene': trainingScene(state.training.find(x => x.id === b.closest('[data-train]').dataset.train)); return;
+    case 'train-showcase': trainingShowcase(state.training.find(x => x.id === b.closest('[data-train]').dataset.train)); return;
+    case 'train-noshow': { const t = state.training.find(x => x.id === b.closest('[data-train]').dataset.train); t.showcaseSkipped = true; await save('training', t); break; }
     case 'train-edit': openTraining(state.training.find(x => x.id === b.closest('[data-train]').dataset.train)); return;
     case 'train-pause': {
       const t = state.training.find(x => x.id === b.closest('[data-train]').dataset.train);
@@ -1874,6 +2012,8 @@ function openSettings() {
   $('#campaignName').value = campaign().name;
   $('#survivalToggle').checked = survivalOn();
   $('#diseasesToggle').checked = diseasesOn(); $('#trainingToggle').checked = trainingOn(); $('#brokerToggle').checked = brokerOn();
+  { const tt = ttables(); $('#ttRow').hidden = !trainingOn();
+    $('#ttInfo').textContent = TT.hasTables(tt) ? `${tt.activities.length} activities, ${tt.quirks.length} quirks, ${TT.SCENE_KEYS.reduce((n, k) => n + (tt.scenes[k] || []).length, 0)} scenes` : 'No training tables yet'; }
   $('#brokerName').value = campaign().brokerName || ''; $('#brokerName').closest('label').hidden = !brokerOn();
   $('#calendarName').textContent = C.CAL.name || 'Default calendar';
   renderCombine();
@@ -1901,6 +2041,39 @@ $('#obFreq').addEventListener('change', async e => { const c = campaign(); c.out
 $('#survivalToggle').addEventListener('change', async e => { const c = campaign(); c.survivalOn = e.target.checked; await save('campaigns', c); render(); });
 for (const [id, key] of [['diseasesToggle', 'diseasesOn'], ['trainingToggle', 'trainingOn'], ['brokerToggle', 'brokerOn']])
   $('#' + id).addEventListener('change', async e => { const c = campaign(); c[key] = e.target.checked; await save('campaigns', c); render(); publishSoon(); openSettings(); });
+// Your training tables: imported from a file (made from your Training Rules), then edited here. They stay in your data.
+$('#ttImport').addEventListener('click', () => $('#ttFile').click());
+$('#ttFile').addEventListener('change', async e => {
+  const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
+  let d = null; try { d = JSON.parse(await file.text()); } catch { /* not JSON */ }
+  const tt = d?.app === 'session-notes-training' ? TT.cleanTables(d) : null;
+  if (!tt) { toast("That isn't a training tables file."); return; }
+  if (TT.hasTables(ttables()) && !(await confirmBox('Replace your training tables?', `This campaign's tables are replaced with the ones in ${file.name}.`, 'Replace'))) return;
+  const c = campaign(); c.trainingTables = tt; await save('campaigns', c);
+  toast(`Training tables imported: ${tt.activities.length} activities, ${tt.quirks.length} quirks.`); openSettings();
+});
+$('#ttEdit').addEventListener('click', () => {
+  const tt = ttables() || TT.cleanTables({ quirks: ['-'] }) || { quirks: [], scenes: {}, sceneNames: {}, activities: [], teacherOnly: [] };
+  const d = document.createElement('dialog'); d.className = 'dlg-wrap';
+  const area = (name, label, lines, rows = 6, hint = '') => `<label class="field"><span>${esc(label)}</span>${hint ? `<span class="muted small">${esc(hint)}</span>` : ''}<textarea name="${name}" rows="${rows}" spellcheck="false">${esc(lines)}</textarea></label>`;
+  d.innerHTML = `<form method="dialog" class="dlg wide"><h2>Training tables</h2><p class="muted small">Your own tables, kept with this campaign in your data. One per line: the line number is what you roll.</p>
+    ${area('quirks', 'Trainer quirks', (tt.quirks || []).join('\n'), 6)}
+    ${TT.SCENE_KEYS.map(k => area(`sc-${k}`, `Scenes: ${tt.sceneNames?.[k] || k}`, (tt.scenes?.[k] || []).join('\n'), k === 'general' ? 8 : 4)).join('')}
+    ${area('acts', 'Activity Menu', TT.activitiesText(tt), 10, `Each line: ${TT.ACT_HEAD}. Kind is ability, skill, tool, language or weapon.`)}
+    ${area('teacher', "Can't be self-trained (names to look for)", (tt.teacherOnly || []).join('\n'), 3)}
+    <div class="row"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Save</button></div></form>`;
+  document.body.append(d);
+  d.addEventListener('close', async () => {
+    if (d.returnValue === 'ok') {
+      const f = d.querySelector('form'), lines = n => f[n].value.split('\n').map(x => x.trim()).filter(Boolean);
+      const next = TT.cleanTables({ quirks: lines('quirks'), scenes: Object.fromEntries(TT.SCENE_KEYS.map(k => [k, lines(`sc-${k}`)])), sceneNames: tt.sceneNames,
+        activities: TT.activitiesFrom(f.acts.value), teacherOnly: lines('teacher') });
+      const c = campaign(); c.trainingTables = next; await save('campaigns', c); toast('Training tables saved.'); openSettings();
+    }
+    d.remove();
+  }, { once: true });
+  d.showModal();
+});
 $('#brokerName').addEventListener('change', async e => { const c = campaign(); c.brokerName = e.target.value.trim(); await save('campaigns', c); render(); });
 
 // Several lines of typed text, with indents and bullet lists (the suite's /core/text.js; plain lines if it can't load)

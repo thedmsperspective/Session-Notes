@@ -608,3 +608,17 @@ body.has-slidebar { padding-bottom: 110px; }
 .loot-list .loot-fold{all:unset;cursor:pointer;display:flex;align-items:baseline;gap:6px;width:100%}
 .loot-list .loot-fold .chev{display:inline-block;width:1em;opacity:.7}
 .loot-list .loot-fold:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:4px}
+
+/* Training Rules: the Activity Menu, scenes */
+.act-pick{display:flex;flex-direction:column;gap:6px;margin:4px 0 6px}
+.act-row{border:1px solid var(--line);border-radius:10px;padding:6px 8px;display:flex;flex-direction:column;gap:4px}
+.act-btn{all:unset;box-sizing:border-box;cursor:pointer;display:block;width:100%;padding:6px 8px;border-radius:8px;border:1px solid transparent;line-height:1.35}
+.act-btn:hover,.act-btn:focus-visible{border-color:var(--line)}
+.act-btn[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft, rgba(127,127,127,.12))}
+.act-more summary{cursor:pointer;margin:4px 0}
+.scene-pick{list-style:none;padding:0;margin:6px 0;max-height:42vh;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.scene-list{margin:4px 0 6px;padding-left:18px}
+.seg-row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.seg-row .btn[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+.warn-note{color:var(--danger, #b3261e);font-weight:600;margin:4px 0}
+.dlg.wide{max-width:min(860px,96vw)}

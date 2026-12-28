@@ -194,6 +194,11 @@
       <label class="field" id="trainWhatWrap"><span id="trainWhatLabel">What</span><span id="trainWhat"></span></label>
       <label class="field" id="trainSubWrap"><span id="trainSubLabel">Type</span><select name="sub" id="trainSub"></select></label>
     </div>
+    <div class="field" id="trainActWrap"><span>Activity (how they train)</span>
+      <div id="trainActs" class="act-pick"></div>
+      <input name="activity" autocomplete="off" placeholder="What they do, like hauling stone at the quarry">
+    </div>
+    <label class="field"><span>Showcase check (rolled when it's done)</span><input name="check" autocomplete="off" placeholder="Athletics"></label>
     <div class="field-row">
       <label class="field"><span>Linked ability</span><select name="ability" id="trainAbility"></select></label>
       <label class="field"><span>Their modifier for it</span><input name="mod" type="number" inputmode="numeric" min="-5" max="10" value="0" required></label>
@@ -202,7 +207,12 @@
       <label class="field"><span>Trainer</span><select name="trainer" id="trainTrainer"></select></label>
       <label class="field"><span>Trainer's name</span><input name="trainerName" autocomplete="off" placeholder="Optional"></label>
     </div>
+    <div class="field-row" id="trainNpcRow">
+      <label class="field"><span>Where they train</span><input name="trainerPlace" autocomplete="off" placeholder="Optional, like Bryn Shander"></label>
+      <label class="field"><span>Trainer's quirk (roll a d12)</span><select name="quirk" id="trainQuirk"></select></label>
+    </div>
     <label class="check"><input type="checkbox" name="partyMember"> <span>The trainer is a party member (no fee)</span></label>
+    <p class="warn-note small" id="trainWarn" hidden></p>
     <p class="muted small" id="trainRule"></p>
     <label class="field"><span>Cost per day (gp)</span><input name="cost" type="number" inputmode="decimal" min="0" step="0.1"></label>
     <div class="field"><span>Started on (in game)</span><div id="trainStart"></div></div>
@@ -464,6 +474,7 @@
       <div class="ob-set"><label class="check"><input type="checkbox" id="obToggle"> <span>Random outbreaks (homebrew)</span></label>
         <select id="obFreq" aria-label="How often"><option value="rare">Rarely</option><option value="normal">Sometimes</option><option value="often">Often</option></select></div>
       <label class="check"><input type="checkbox" id="trainingToggle"> <span>Downtime training (table rule)</span></label>
+      <div class="row left" id="ttRow"><button type="button" class="btn small" id="ttImport">Import training tables…</button><button type="button" class="btn small" id="ttEdit">Edit tables…</button><span class="muted small" id="ttInfo"></span><input type="file" id="ttFile" accept=".json,application/json" hidden></div>
       <label class="check"><input type="checkbox" id="brokerToggle"> <span>Magic item broker (table rule)</span></label>
       <label class="field"><span>The broker's name</span><input id="brokerName" autocomplete="off" placeholder="The broker"></label>
       <div class="row left"><button type="button" class="btn" id="calendarBtn">Calendar…</button><span class="muted small" id="calendarName"></span></div>
