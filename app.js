@@ -6,6 +6,7 @@ import * as W from './weather.js';
 import * as H from './health.js';
 import * as T from './downtime.js';
 import * as TT from './training.js';
+import * as PF from './partyfund.js';
 import * as O from './outbreaks.js';
 
 const APP_VERSION = '2.0.0';
@@ -893,9 +894,15 @@ function viewParty() {
   const active = pcs.filter(p => p.active !== false), retired = pcs.filter(p => p.active === false);
   return `<div class="view-head"><h1>Party</h1>${lockOn && active.length ? '<button class="btn" data-act="allow-level-all">Allow level up: everyone</button>' : ''}<button class="btn primary" data-act="add-pc">Add a character</button></div>
     <p class="muted shared-note">The party comes from this campaign's characters in the Character Sheet app, and every app uses the same characters. What you track here (deaths, Favor of Fate, diseases, survival) shows on their sheets right away.</p>
+    ${PF.html()}
     ${active.map(card).join('') || '<p class="muted">No active characters.</p>'}
     ${retired.length ? `<details class="retired-list"><summary>Retired or departed (${retired.length})</summary>${retired.map(card).join('')}</details>` : ''}`;
 }
+
+// The party's treasury and stash, and the stronghold's turns (partyfund.js)
+PF.init({ core: () => suiteNow().core, esc, toast, render: () => { if (state.view === 'party') render(); }, now, C, campaign, saveCampaign: c => save('campaigns', c), loot: () => state.loot.filter(l => l.campaignId === state.campaignId), uid, confirmBox });
+$('#view').addEventListener('click', e => { PF.onClick(e); });
+$('#view').addEventListener('change', e => { PF.onChange(e); });
 
 function viewCalendar() {
   const cur = C.fromMinutes(now());

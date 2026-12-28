@@ -622,3 +622,11 @@ body.has-slidebar { padding-bottom: 110px; }
 .seg-row .btn[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
 .warn-note{color:var(--danger, #b3261e);font-weight:600;margin:4px 0}
 .dlg.wide{max-width:min(860px,96vw)}
+/* the party's treasury, stash and stronghold */
+.pf-coins{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px;margin:8px 0}
+.pf-place{border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin:8px 0}
+.pf-place summary{cursor:pointer}
+.pf-items td.row-btns{white-space:nowrap;text-align:right}
+.pf-log summary{cursor:pointer;margin-top:8px}
+.sec-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sec-head h2{margin:0}
