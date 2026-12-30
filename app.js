@@ -900,7 +900,7 @@ function viewParty() {
 }
 
 // The party's treasury and stash, and the stronghold's turns (partyfund.js)
-PF.init({ core: () => suiteNow().core, esc, toast, render: () => { if (state.view === 'party') render(); }, now, C, campaign, saveCampaign: c => save('campaigns', c), loot: () => state.loot.filter(l => l.campaignId === state.campaignId), uid, confirmBox });
+PF.init({ core: () => suiteNow().core, esc, toast, render: () => { if (state.view === 'party') render(); }, now, C, campaign, saveCampaign: c => save('campaigns', c), loot: () => state.loot.filter(l => l.campaignId === state.campaignId), saveLoot: l => save('loot', l), uid, confirmBox });
 $('#view').addEventListener('click', e => { PF.onClick(e); });
 $('#view').addEventListener('change', e => { PF.onChange(e); });
 
@@ -3197,7 +3197,7 @@ $('#view').addEventListener('click', async e => {
       if (!l) return;
       const v = await promptBox(`What were they told ${l.name} is worth?`, l.shown || l.value || '', l.given ? 'It shows on their sheet as Appraised. Leave it empty to hide it again.' : 'It shows on their sheet as Appraised once you give it to someone. Leave it empty to keep it hidden.');
       if (v == null) return;
-      l.shown = v.trim().slice(0, 40); l.shownAt = Date.now(); await save('loot', l); render();
+      l.shown = v.trim().slice(0, 40); l.shownAt = Date.now(); await save('loot', l); render(); PF.lootShown(l);
       toast(l.shown ? `They'll see ${l.name}: Appraised ${l.shown}.` : `${l.name}'s value is hidden again.`); return;
     }
   }

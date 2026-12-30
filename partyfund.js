@@ -7,7 +7,7 @@
 //   campaign.shTurns: [{ id, at, n, rooms: [{ name, order, result }], upkeep, treasury, event, notes }]
 //   campaign.shLastAt: in-game minutes of the last turn (or when turns started); campaign.shEvery: days between turns
 
-let D = null; // { core, esc, toast, render, now, C, campaign, saveCampaign, loot, uid, confirmBox }
+let D = null; // { core, esc, toast, render, now, C, campaign, saveCampaign, loot, saveLoot, uid, confirmBox }
 const S = { tr: null, sh: null, tid: '', stop: null, starting: false };
 export function init(deps) { D = deps; }
 
@@ -48,15 +48,15 @@ export function html() {
 const COINS = ['pp', 'gp', 'ep', 'sp', 'cp'];
 const coinText = o => COINS.filter(k => Number(o?.[k]) > 0).map(k => `${Number(o[k]).toLocaleString()} ${k}`).join(', ') || 'no coins';
 const worth = o => Math.round(COINS.reduce((t, k) => t + (Number(o?.[k]) || 0) * ({ cp: 1, sp: 10, ep: 50, gp: 100, pp: 1000 })[k], 0)) / 100;
+const realOf = (x, iid) => (x.lootId && D.loot().find(l => l.id === x.lootId)?.value) || D.campaign().stashReal?.[x.ref || iid] || '';
 function treasuryHtml() {
   const { esc } = D, tr = S.tr, places = Object.entries(tr?.places || {}).map(([id, p]) => ({ id, ...p })).sort((a, b) => (a.t || 0) - (b.t || 0));
-  const loot = new Map(D.loot().map(l => [l.id, l]));
   const item = (p, [iid, x]) => {
-    const real = x.lootId && loot.get(x.lootId)?.value;
+    const real = realOf(x, iid);
     const known = x.appr ? `${esc(x.appr)} <span class="muted small">appraised</span>` : x.val ? `${esc(x.val)} <span class="muted small">${x.by ? `${esc(x.by)}'s` : 'a'} guess</span>` : '';
     return `<tr data-place="${esc(p.id)}" data-item="${esc(iid)}"><td><b>${esc(x.name)}</b>${Number(x.qty) > 1 ? ` ×${Number(x.qty)}` : ''}${x.desc ? `<div class="muted small">${esc(x.desc)}</div>` : ''}${x.by ? `<div class="muted small">put in by ${esc(x.by)}</div>` : ''}</td>
       <td>${real ? `<b>${esc(real)}</b> <span class="muted small">real value</span>` : ''}${known ? `<div>${known}</div>` : ''}${!real && !known ? '<span class="muted">—</span>' : ''}</td>
-      <td class="row-btns"><button class="btn small" data-pf="take">Take out</button><button class="btn small" data-pf="move">Move</button><button class="link-btn" data-pf="discard">Remove</button></td></tr>`;
+      <td class="row-btns"><button class="btn small" data-pf="value">Value</button><button class="btn small" data-pf="take">Take out</button><button class="btn small" data-pf="move">Move</button><button class="link-btn" data-pf="discard">Remove</button></td></tr>`;
   };
   const log = Object.values(tr?.log || {}).sort((a, b) => (b.t || 0) - (a.t || 0));
   return `<section class="card pf-card" id="sec-treasury">
@@ -101,13 +101,15 @@ function turnsDue() {
 }
 function strongholdHtml() {
   const { esc, C } = D, sh = S.sh, c = D.campaign(), turns = (c.shTurns || []).slice().sort((a, b) => b.at - a.at), td = turnsDue();
-  if (!sh) return `<section class="card pf-card" id="sec-stronghold"><h2>Stronghold</h2><p class="muted">No stronghold on record yet. Start its record sheet on the Character Sheet's Party tab.</p></section>`;
+  if (!sh) return `<section class="card pf-card" id="sec-stronghold"><h2>Stronghold</h2><p class="muted">No stronghold on record yet.</p><button class="btn small primary" data-pf="shedit">Start the record sheet</button></section>`;
   return `<section class="card pf-card" id="sec-stronghold">
     <div class="sec-head"><h2>Stronghold${sh.name ? `: ${esc(sh.name)}` : ''}</h2>${td.due ? `<span class="badge due-badge">${td.due} turn${td.due === 1 ? '' : 's'} due</span>` : ''}</div>
     <p class="muted">${esc([sh.type, sh.location, sh.tier && `Tier ${sh.tier}`, sh.lordName && `Lord: ${sh.lordName}`].filter(Boolean).join(' · ') || 'No details yet')}</p>
     <div class="pf-coins">${[['treasury', 'Treasury'], ['upkeep', 'Upkeep / week'], ['defense', 'Defense'], ['defenders', 'Defenders']].map(([k, l]) => `<div class="stat"><span>${l}</span><b>${esc(sh[k] || '—')}</b></div>`).join('')}</div>
     ${td.started ? `<p class="muted small">A turn every ${every()} days of game time${c.shLastAt != null ? `. Last turn: ${esc(C.fmtShort(c.shLastAt))}` : ''}.</p>` : `<p class="muted small">Turns aren't being counted yet. Start counting from today, and the app shows when each turn is due.</p>`}
-    <div class="case-btns">${td.started ? `<button class="btn small ${td.due ? 'primary' : ''}" data-pf="turn">Take a turn</button>${td.due > 1 ? `<button class="link-btn" data-pf="catchup">Mark the ${td.due} turns caught up</button>` : ''}` : '<button class="btn small primary" data-pf="startturns">Start counting turns</button>'}
+    ${(sh.rooms || []).length ? `<table class="party-table"><thead><tr><th>Room</th><th>Standing order</th><th>Damaged?</th><th>Notes / stores</th></tr></thead><tbody>${sh.rooms.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.order)}</td><td>${r.damaged ? '<span class="badge">Damaged</span>' : 'No'}</td><td>${esc(r.notes)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${(sh.followers || []).length ? `<table class="party-table"><thead><tr><th>Follower</th><th>Role</th><th>Personality / perk / notes</th></tr></thead><tbody>${sh.followers.map(f => `<tr><td><b>${esc(f.name)}</b></td><td>${esc(f.role)}</td><td>${esc(f.notes)}</td></tr>`).join('')}</tbody></table>` : ''}
+    <div class="case-btns"><button class="btn small" data-pf="shedit">Edit the record sheet</button>${td.started ? `<button class="btn small ${td.due ? 'primary' : ''}" data-pf="turn">Take a turn</button>${td.due > 1 ? `<button class="link-btn" data-pf="catchup">Mark the ${td.due} turns caught up</button>` : ''}` : '<button class="btn small primary" data-pf="startturns">Start counting turns</button>'}
       <label class="small muted">Days between turns <input class="cell-input" type="number" min="1" max="60" value="${every()}" data-pf-every style="width:4em"></label></div>
     ${turns.length ? `<details class="pf-log"><summary>Turns (${turns.length})</summary><ol class="death-list" reversed>${turns.map(t => `<li><b>Turn ${t.n}</b> <span class="muted small">${esc(C.fmtShort(t.at))}</span>
       ${(t.rooms || []).filter(r => r.order || r.result).map(r => `<div class="small"><b>${esc(r.name)}</b>${r.order ? `: ${esc(r.order)}` : ''}${r.result ? ` → ${esc(r.result)}` : ''}</div>`).join('')}
@@ -173,8 +175,14 @@ export async function onClick(e) {
     dialog(`<h2>Add something to ${esc(P?.name || 'the stash')}</h2><label class="field"><span>What is it</span><input name="name" required maxlength="120"></label>
       <div class="field-row"><label class="field"><span>How many</span><input name="qty" type="number" min="1" value="1"></label><label class="field"><span>Weight each (lb)</span><input name="wt" type="number" min="0" step="any"></label>
       <label class="field"><span>Value the party sees</span><input name="appr" maxlength="40" placeholder="Optional, like 250 gp"></label></div>
+      <label class="field"><span>Real value (only you see this)</span><input name="real" maxlength="40" placeholder="Optional"></label>
       <label class="field"><span>Description</span><textarea name="desc" rows="2" maxlength="2000"></textarea></label>${note}`,
-      async f => done(await change({ op: 'store', place: placeId, note: f.note.value.trim(), item: { name: f.name.value.trim(), qty: Number(f.qty.value) || 1, wt: f.wt.value === '' ? '' : Number(f.wt.value), desc: f.desc.value.trim(), sec: 'treasure', ...(f.appr.value.trim() ? { appr: f.appr.value.trim() } : {}) } })));
+      async f => {
+        const ref = `r${D.uid()}`, real = f.real.value.trim().slice(0, 40);
+        const r = await change({ op: 'store', place: placeId, note: f.note.value.trim(), item: { name: f.name.value.trim(), qty: Number(f.qty.value) || 1, wt: f.wt.value === '' ? '' : Number(f.wt.value), desc: f.desc.value.trim(), sec: 'treasure', ref, ...(f.appr.value.trim() ? { appr: f.appr.value.trim() } : {}) } });
+        if (r.ok && real) { const c = D.campaign(); c.stashReal = { ...(c.stashReal || {}), [ref]: real }; await D.saveCampaign(c); }
+        return done(r);
+      });
   } else if (op === 'take' || op === 'move' || op === 'discard') {
     const n = Number(X?.qty) || 1, others = Object.entries(tr.places || {}).filter(([id]) => id !== placeId).map(([id, p]) => ({ id, name: p.name }));
     if (op === 'move' && !others.length) { D.toast('Add another place first.'); return true; }
@@ -182,6 +190,27 @@ export async function onClick(e) {
       ${op === 'take' ? `<label class="field"><span>Give it to</span>${pick('to', ppl)}</label>` : ''}${op === 'move' ? `<label class="field"><span>Move it to</span>${pick('toPlace', others)}</label>` : ''}
       ${n > 1 ? `<label class="field"><span>How many (of ${n})</span><input name="qty" type="number" min="1" max="${n}" value="${n}"></label>` : ''}${note}`,
       async f => done(await change({ op, place: placeId, itemId, qty: n > 1 ? Number(f.qty.value) || n : 1, note: f.note.value.trim(), ...(op === 'take' ? { to: ppl.find(p => p.id === f.to.value) } : {}), ...(op === 'move' ? { toPlace: f.toPlace.value } : {}) })));
+  } else if (op === 'value') {
+    // the real value (yours alone) and what the party is told
+    dialog(`<h2>What ${esc(X?.name || 'it')} is worth</h2>
+      <label class="field"><span>Real value (only you see this)</span><input name="real" maxlength="40" value="${esc(realOf(X || {}, itemId))}" placeholder="Like 500 gp"></label>
+      <label class="field"><span>Value the party sees (appraised)</span><input name="appr" maxlength="40" value="${esc(X?.appr || '')}" placeholder="Leave empty to keep it hidden"></label>
+      ${X?.val ? `<p class="muted small">${esc(X.by || 'A player')} guessed ${esc(X.val)}.</p>` : ''}${X?.lootId ? '<p class="muted small">From your Loot tab: the real value is saved there too, and the party sees the new value on every copy of it.</p>' : ''}`, async f => {
+      const real = f.real.value.trim().slice(0, 40), appr = f.appr.value.trim().slice(0, 40);
+      if (real !== realOf(X || {}, itemId)) {
+        const l = X?.lootId && D.loot().find(y => y.id === X.lootId);
+        if (l) { l.value = real; await D.saveLoot(l); }
+        else { const c = D.campaign(); c.stashReal = { ...(c.stashReal || {}), [X?.ref || itemId]: real }; if (!real) delete c.stashReal[X?.ref || itemId]; await D.saveCampaign(c); }
+      }
+      if (appr !== (X?.appr || '')) {
+        const r = await change(X?.lootId ? { op: 'appraise', item: { lootId: X.lootId, appr } } : { op: 'appraise', place: placeId, itemId, item: { appr } });
+        if (!r.ok) return `Not saved: ${r.why}.`;
+        // a find of loot: the Loot tab says the same
+        const l = X?.lootId && D.loot().find(y => y.id === X.lootId); if (l && l.shown !== appr) { l.shown = appr; l.shownAt = Date.now(); await D.saveLoot(l); }
+      }
+      D.toast('Saved.'); D.render(); return '';
+    });
+  } else if (op === 'shedit') { strongholdEditor();
   } else if (op === 'startturns') {
     const c = D.campaign(); c.shLastAt = D.now(); await D.saveCampaign(c); D.toast(`Counting stronghold turns from today: one every ${every()} days.`); D.render();
   } else if (op === 'catchup') {
@@ -193,6 +222,66 @@ export async function onClick(e) {
 export async function onChange(e) {
   const i = e.target.closest('[data-pf-every]'); if (!i) return false;
   const c = D.campaign(); c.shEvery = Math.max(1, Math.min(60, Math.floor(Number(i.value)) || 7)); await D.saveCampaign(c); D.render(); return true;
+}
+// The Stronghold Record Sheet, edited here (the players see it on their Character Sheet's Party tab)
+function strongholdEditor() {
+  const { esc } = D, sh = S.sh || {}, ppl = party();
+  let rooms = (sh.rooms || []).map(r => ({ ...r })), fol = (sh.followers || []).map(f => ({ ...f }));
+  const F = (k, label) => `<label class="field"><span>${label}</span><input name="${k}" maxlength="200" value="${esc(sh[k] || '')}"></label>`;
+  const d = dialog(`<h2>Stronghold Record Sheet</h2>
+    <div class="field-row">${F('name', 'Stronghold name')}${F('type', 'Building type')}${F('location', 'Location')}</div>
+    <div class="field-row"><label class="field"><span>Lord</span><select name="lord"><option value="">No Lord yet</option>${ppl.map(p => `<option value="${esc(p.id)}" ${p.id === sh.lordId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>${F('steward', 'Steward')}${F('partyLevel', 'Party level')}</div>
+    <div class="field-row">${F('tier', 'Tier')}${F('slots', 'Room slots')}${F('defense', 'Defense')}${F('defenders', 'Defenders')}${F('upkeep', 'Upkeep / week')}</div>
+    <div class="field-row">${F('treasury', 'Treasury')}${F('edict', 'Edict')}${F('charter', 'Charter progress')}</div>
+    <h3>Rooms</h3><div data-rooms></div><button type="button" class="btn small" data-add="room">Add a room</button>
+    <h3>Followers</h3><div data-fols></div><button type="button" class="btn small" data-add="fol">Add a follower</button>
+    <label class="field"><span>Notes</span><textarea name="notes" rows="3" maxlength="4000">${esc(sh.notes || '')}</textarea></label>`, async f => {
+    keep();
+    const set = {};
+    for (const k of ['name', 'type', 'location', 'steward', 'partyLevel', 'tier', 'slots', 'defense', 'defenders', 'upkeep', 'treasury', 'edict', 'charter', 'notes']) if (f[k].value.trim() !== (sh[k] || '')) set[k] = f[k].value.trim();
+    const used = list => list.filter(x => Object.values(x).some(Boolean));
+    if (JSON.stringify(used(rooms)) !== JSON.stringify(sh.rooms || [])) set.rooms = used(rooms);
+    if (JSON.stringify(used(fol)) !== JSON.stringify(sh.followers || [])) set.followers = used(fol);
+    const lord = ppl.find(p => p.id === f.lord.value) || null;
+    if ((lord?.id || '') !== (sh.lordId || '')) { set.lordId = lord?.id || ''; set.lordName = lord?.name || ''; }
+    if (!Object.keys(set).length && S.sh) return '';
+    const l = await link(); if (!l) return "Can't reach your table: pick it in the launcher and sign in.";
+    const r = await l.SH.change(l.T, l.token, l.tid, { id: `sne${D.uid()}`, set, dm: true });
+    if (!r.ok) return `Not saved: ${r.why}.`;
+    D.toast('Stronghold saved.'); return '';
+  });
+  const box = d.querySelector('[data-rooms]'), fbox = d.querySelector('[data-fols]');
+  const keep = () => {
+    box.querySelectorAll('[data-ri]').forEach(i => { rooms[+i.dataset.ri][i.dataset.k] = i.type === 'checkbox' ? i.checked : i.value.trim(); });
+    fbox.querySelectorAll('[data-fi]').forEach(i => { fol[+i.dataset.fi][i.dataset.k] = i.value.trim(); });
+  };
+  const draw = () => {
+    box.innerHTML = rooms.length ? `<table class="party-table"><thead><tr><th>Room</th><th>Standing order</th><th>Damaged?</th><th>Notes / stores</th><th></th></tr></thead><tbody>${rooms.map((r, i) => `<tr>
+      <td><input data-ri="${i}" data-k="name" value="${esc(r.name)}" aria-label="Room"></td><td><input data-ri="${i}" data-k="order" value="${esc(r.order)}" aria-label="Standing order"></td>
+      <td><input type="checkbox" data-ri="${i}" data-k="damaged" ${r.damaged ? 'checked' : ''} aria-label="Damaged"></td><td><input data-ri="${i}" data-k="notes" value="${esc(r.notes)}" aria-label="Notes or stores"></td>
+      <td><button type="button" class="link-btn" data-del-room="${i}">Remove</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No rooms yet.</p>';
+    fbox.innerHTML = fol.length ? `<table class="party-table"><thead><tr><th>Follower</th><th>Role</th><th>Personality / perk / notes</th><th></th></tr></thead><tbody>${fol.map((x, i) => `<tr>
+      <td><input data-fi="${i}" data-k="name" value="${esc(x.name)}" aria-label="Follower"></td><td><input data-fi="${i}" data-k="role" value="${esc(x.role)}" aria-label="Role"></td>
+      <td><input data-fi="${i}" data-k="notes" value="${esc(x.notes)}" aria-label="Personality, perk or notes"></td><td><button type="button" class="link-btn" data-del-fol="${i}">Remove</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No followers yet.</p>';
+  };
+  d.addEventListener('click', e => {
+    const a = e.target.closest('[data-add]'), dr = e.target.closest('[data-del-room]'), df = e.target.closest('[data-del-fol]');
+    if (!a && !dr && !df) return;
+    keep();
+    if (a?.dataset.add === 'room') rooms.push({ name: '', order: '', damaged: false, notes: '' });
+    if (a?.dataset.add === 'fol') fol.push({ name: '', role: '', notes: '' });
+    if (dr) rooms.splice(+dr.dataset.delRoom, 1);
+    if (df) fol.splice(+df.dataset.delFol, 1);
+    draw();
+  });
+  draw();
+  d.querySelector('.dlg').classList.add('wide');
+}
+// When you reveal (or change) a loot item's value on the Loot tab, the stash says the same wherever it's kept
+export async function lootShown(l) {
+  if (!S.tr || !Object.values(S.tr.places || {}).some(p => Object.values(p.items || {}).some(x => x.lootId === l.id))) return;
+  const r = await change({ op: 'appraise', item: { lootId: l.id, appr: l.shown || '' } });
+  if (!r.ok) D.toast("Saved, but the party's stash couldn't be updated right now.");
 }
 // A stronghold turn: each room's order and what came of it, upkeep, any event, and the treasury after
 function takeTurn() {
