@@ -31,7 +31,7 @@ export async function watch() {
   S.starting = true;
   try {
     const l = await link(); if (!l) { setTimeout(() => { S.starting = false; watch(); }, 30000); return; }
-    const a = l.T.watchTreasury(l.token, tid, v => { S.tr = v || null; D.render(); });
+    const a = l.T.watchTreasury(l.token, tid, v => { S.tr = v || null; D.render(); linkOld(); });
     const b = l.T.watchLorePart(l.token, tid, 'stronghold', v => { S.sh = v || null; D.render(); });
     S.stop = () => { a(); b(); };
   } finally { S.starting = false; }
@@ -48,12 +48,30 @@ export function html() {
 const COINS = ['pp', 'gp', 'ep', 'sp', 'cp'];
 const coinText = o => COINS.filter(k => Number(o?.[k]) > 0).map(k => `${Number(o[k]).toLocaleString()} ${k}`).join(', ') || 'no coins';
 const worth = o => Math.round(COINS.reduce((t, k) => t + (Number(o?.[k]) || 0) * ({ cp: 1, sp: 10, ep: 50, gp: 100, pp: 1000 })[k], 0)) / 100;
-const realOf = (x, iid) => (x.lootId && D.loot().find(l => l.id === x.lootId)?.value) || D.campaign().stashReal?.[x.ref || iid] || '';
+// Which find of loot a stash item is: its own link, or (stashed before items remembered it) the one loot item with its name
+function lootOf(x) {
+  const all = D.loot();
+  if (x.lootId) return all.find(l => l.id === x.lootId) || null;
+  const same = all.filter(l => l.kind !== 'coins' && !l.deleted && String(l.name || '').trim().toLowerCase() === String(x.name || '').trim().toLowerCase());
+  return same.length === 1 ? same[0] : null;
+}
+const realOf = (x, iid) => lootOf(x)?.value || D.campaign().stashReal?.[x.ref || iid] || '';
+// Link those old items once, so a reveal reaches them and the party sees the appraisal
+const linking = new Set();
+async function linkOld() {
+  for (const [pid, P] of Object.entries(S.tr?.places || {})) for (const [iid, x] of Object.entries(P.items || {})) {
+    if (x.lootId || linking.has(iid)) continue;
+    const l = lootOf(x); if (!l) continue;
+    linking.add(iid);
+    await change({ op: 'appraise', place: pid, itemId: iid, item: { appr: l.shown || x.appr || '', linkLoot: l.id } }).catch(() => {});
+  }
+}
 function treasuryHtml() {
   const { esc } = D, tr = S.tr, places = Object.entries(tr?.places || {}).map(([id, p]) => ({ id, ...p })).sort((a, b) => (a.t || 0) - (b.t || 0));
   const item = (p, [iid, x]) => {
     const real = realOf(x, iid);
-    const known = x.appr ? `${esc(x.appr)} <span class="muted small">appraised</span>` : x.val ? `${esc(x.val)} <span class="muted small">${x.by ? `${esc(x.by)}'s` : 'a'} guess</span>` : '';
+    const shown = x.appr || (!x.lootId && lootOf(x)?.shown) || '';
+    const known = shown ? `${esc(shown)} <span class="muted small">appraised</span>` : x.val ? `${esc(x.val)} <span class="muted small">${x.by ? `${esc(x.by)}'s` : 'a'} guess</span>` : '';
     return `<tr data-place="${esc(p.id)}" data-item="${esc(iid)}"><td><b>${esc(x.name)}</b>${Number(x.qty) > 1 ? ` ×${Number(x.qty)}` : ''}${x.desc ? `<div class="muted small">${esc(x.desc)}</div>` : ''}${x.by ? `<div class="muted small">put in by ${esc(x.by)}</div>` : ''}</td>
       <td>${real ? `<b>${esc(real)}</b> <span class="muted small">real value</span>` : ''}${known ? `<div>${known}</div>` : ''}${!real && !known ? '<span class="muted">—</span>' : ''}</td>
       <td class="row-btns"><button class="btn small" data-pf="value">Value</button><button class="btn small" data-pf="take">Take out</button><button class="btn small" data-pf="move">Move</button><button class="link-btn" data-pf="discard">Remove</button></td></tr>`;
@@ -198,15 +216,16 @@ export async function onClick(e) {
       ${X?.val ? `<p class="muted small">${esc(X.by || 'A player')} guessed ${esc(X.val)}.</p>` : ''}${X?.lootId ? '<p class="muted small">From your Loot tab: the real value is saved there too, and the party sees the new value on every copy of it.</p>' : ''}`, async f => {
       const real = f.real.value.trim().slice(0, 40), appr = f.appr.value.trim().slice(0, 40);
       if (real !== realOf(X || {}, itemId)) {
-        const l = X?.lootId && D.loot().find(y => y.id === X.lootId);
+        const l = lootOf(X || {});
         if (l) { l.value = real; await D.saveLoot(l); }
         else { const c = D.campaign(); c.stashReal = { ...(c.stashReal || {}), [X?.ref || itemId]: real }; if (!real) delete c.stashReal[X?.ref || itemId]; await D.saveCampaign(c); }
       }
       if (appr !== (X?.appr || '')) {
-        const r = await change(X?.lootId ? { op: 'appraise', item: { lootId: X.lootId, appr } } : { op: 'appraise', place: placeId, itemId, item: { appr } });
+        const lk = lootOf(X || {});
+        const r = await change(X?.lootId ? { op: 'appraise', item: { lootId: X.lootId, appr } } : { op: 'appraise', place: placeId, itemId, item: { appr, ...(lk ? { linkLoot: lk.id } : {}) } });
         if (!r.ok) return `Not saved: ${r.why}.`;
         // a find of loot: the Loot tab says the same
-        const l = X?.lootId && D.loot().find(y => y.id === X.lootId); if (l && l.shown !== appr) { l.shown = appr; l.shownAt = Date.now(); await D.saveLoot(l); }
+        const l = lootOf(X || {}); if (l && l.shown !== appr) { l.shown = appr; l.shownAt = Date.now(); await D.saveLoot(l); }
       }
       D.toast('Saved.'); D.render(); return '';
     });
@@ -279,7 +298,9 @@ function strongholdEditor() {
 }
 // When you reveal (or change) a loot item's value on the Loot tab, the stash says the same wherever it's kept
 export async function lootShown(l) {
-  if (!S.tr || !Object.values(S.tr.places || {}).some(p => Object.values(p.items || {}).some(x => x.lootId === l.id))) return;
+  if (!S.tr) return;
+  await linkOld();
+  if (!Object.values(S.tr.places || {}).some(p => Object.values(p.items || {}).some(x => x.lootId === l.id))) return;
   const r = await change({ op: 'appraise', item: { lootId: l.id, appr: l.shown || '' } });
   if (!r.ok) D.toast("Saved, but the party's stash couldn't be updated right now.");
 }
