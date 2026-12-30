@@ -66,7 +66,7 @@ function treasuryHtml() {
     <h3>The party's things</h3>
     ${places.map(p => { const items = Object.entries(p.items || {}).sort((a, b) => String(a[1].name).localeCompare(String(b[1].name), undefined, { numeric: true }));
       return `<details class="pf-place" open><summary><b>${esc(p.name)}</b> <span class="muted small">${items.length ? `${items.reduce((t, [, x]) => t + (Number(x.qty) || 1), 0)} things` : 'empty'}</span></summary>
-        ${items.length ? `<table class="party-table pf-items"><thead><tr><th>Item</th><th>Value</th><th></th></tr></thead><tbody>${items.map(x => item(p, x)).join('')}</tbody></table>` : ''}
+        ${items.length ? `<table data-noresize class="pf-table pf-items"><thead><tr><th>Item</th><th>Value</th><th></th></tr></thead><tbody>${items.map(x => item(p, x)).join('')}</tbody></table>` : ''}
         <div class="case-btns" data-place="${esc(p.id)}"><button class="btn small" data-pf="additem">Add something</button><button class="link-btn" data-pf="place">Rename</button>${items.length ? '' : '<button class="link-btn" data-pf="unplace">Remove this place</button>'}</div></details>`; }).join('') || '<p class="muted">No places yet: add one, like "Vault at the base".</p>'}
     <button class="btn small" data-pf="newplace">Add a place</button>
     ${log.length ? `<details class="pf-log"><summary>History (${log.length})</summary><ul class="death-list">${log.slice(0, 60).map(x => `<li><span class="muted small">${new Date(x.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span> ${esc(line(x))}${x.note ? ` <span class="muted small">· ${esc(x.note)}</span>` : ''}</li>`).join('')}</ul></details>` : ''}
@@ -107,8 +107,8 @@ function strongholdHtml() {
     <p class="muted">${esc([sh.type, sh.location, sh.tier && `Tier ${sh.tier}`, sh.lordName && `Lord: ${sh.lordName}`].filter(Boolean).join(' · ') || 'No details yet')}</p>
     <div class="pf-coins">${[['treasury', 'Treasury'], ['upkeep', 'Upkeep / week'], ['defense', 'Defense'], ['defenders', 'Defenders']].map(([k, l]) => `<div class="stat"><span>${l}</span><b>${esc(sh[k] || '—')}</b></div>`).join('')}</div>
     ${td.started ? `<p class="muted small">A turn every ${every()} days of game time${c.shLastAt != null ? `. Last turn: ${esc(C.fmtShort(c.shLastAt))}` : ''}.</p>` : `<p class="muted small">Turns aren't being counted yet. Start counting from today, and the app shows when each turn is due.</p>`}
-    ${(sh.rooms || []).length ? `<table class="party-table"><thead><tr><th>Room</th><th>Standing order</th><th>Damaged?</th><th>Notes / stores</th></tr></thead><tbody>${sh.rooms.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.order)}</td><td>${r.damaged ? '<span class="badge">Damaged</span>' : 'No'}</td><td>${esc(r.notes)}</td></tr>`).join('')}</tbody></table>` : ''}
-    ${(sh.followers || []).length ? `<table class="party-table"><thead><tr><th>Follower</th><th>Role</th><th>Personality / perk / notes</th></tr></thead><tbody>${sh.followers.map(f => `<tr><td><b>${esc(f.name)}</b></td><td>${esc(f.role)}</td><td>${esc(f.notes)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${(sh.rooms || []).length ? `<h3 class="pf-sub">Rooms</h3><table data-noresize class="pf-table"><thead><tr><th>Room</th><th>Standing order</th><th>Damaged?</th><th>Notes / stores</th></tr></thead><tbody>${sh.rooms.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.order)}</td><td>${r.damaged ? '<span class="badge">Damaged</span>' : '<span class="muted">No</span>'}</td><td>${esc(r.notes) || '<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${(sh.followers || []).length ? `<h3 class="pf-sub">Followers</h3><table data-noresize class="pf-table"><thead><tr><th>Follower</th><th>Role</th><th>Personality / perk / notes</th></tr></thead><tbody>${sh.followers.map(f => `<tr><td><b>${esc(f.name)}</b></td><td>${esc(f.role) || '<span class="muted">—</span>'}</td><td>${esc(f.notes) || '<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table>` : ''}
     <div class="case-btns"><button class="btn small" data-pf="shedit">Edit the record sheet</button>${td.started ? `<button class="btn small ${td.due ? 'primary' : ''}" data-pf="turn">Take a turn</button>${td.due > 1 ? `<button class="link-btn" data-pf="catchup">Mark the ${td.due} turns caught up</button>` : ''}` : '<button class="btn small primary" data-pf="startturns">Start counting turns</button>'}
       <label class="small muted">Days between turns <input class="cell-input" type="number" min="1" max="60" value="${every()}" data-pf-every style="width:4em"></label></div>
     ${turns.length ? `<details class="pf-log"><summary>Turns (${turns.length})</summary><ol class="death-list" reversed>${turns.map(t => `<li><b>Turn ${t.n}</b> <span class="muted small">${esc(C.fmtShort(t.at))}</span>
@@ -229,10 +229,10 @@ function strongholdEditor() {
   let rooms = (sh.rooms || []).map(r => ({ ...r })), fol = (sh.followers || []).map(f => ({ ...f }));
   const F = (k, label) => `<label class="field"><span>${label}</span><input name="${k}" maxlength="200" value="${esc(sh[k] || '')}"></label>`;
   const d = dialog(`<h2>Stronghold Record Sheet</h2>
-    <div class="field-row">${F('name', 'Stronghold name')}${F('type', 'Building type')}${F('location', 'Location')}</div>
-    <div class="field-row"><label class="field"><span>Lord</span><select name="lord"><option value="">No Lord yet</option>${ppl.map(p => `<option value="${esc(p.id)}" ${p.id === sh.lordId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>${F('steward', 'Steward')}${F('partyLevel', 'Party level')}</div>
-    <div class="field-row">${F('tier', 'Tier')}${F('slots', 'Room slots')}${F('defense', 'Defense')}${F('defenders', 'Defenders')}${F('upkeep', 'Upkeep / week')}</div>
-    <div class="field-row">${F('treasury', 'Treasury')}${F('edict', 'Edict')}${F('charter', 'Charter progress')}</div>
+    <div class="field-row pf-grid">${F('name', 'Stronghold name')}${F('type', 'Building type')}${F('location', 'Location')}</div>
+    <div class="field-row pf-grid"><label class="field"><span>Lord</span><select name="lord"><option value="">No Lord yet</option>${(sh.lordId && !ppl.some(p => p.id === sh.lordId) ? [{ id: sh.lordId, name: sh.lordName || 'The Lord' }, ...ppl] : ppl).map(p => `<option value="${esc(p.id)}" ${p.id === sh.lordId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>${F('steward', 'Steward')}${F('partyLevel', 'Party level')}</div>
+    <div class="field-row pf-grid">${F('tier', 'Tier')}${F('slots', 'Room slots')}${F('defense', 'Defense')}${F('defenders', 'Defenders')}${F('upkeep', 'Upkeep / week')}</div>
+    <div class="field-row pf-grid">${F('treasury', 'Treasury')}${F('edict', 'Edict')}${F('charter', 'Charter progress')}</div>
     <h3>Rooms</h3><div data-rooms></div><button type="button" class="btn small" data-add="room">Add a room</button>
     <h3>Followers</h3><div data-fols></div><button type="button" class="btn small" data-add="fol">Add a follower</button>
     <label class="field"><span>Notes</span><textarea name="notes" rows="3" maxlength="4000">${esc(sh.notes || '')}</textarea></label>`, async f => {
@@ -242,7 +242,7 @@ function strongholdEditor() {
     const used = list => list.filter(x => Object.values(x).some(Boolean));
     if (JSON.stringify(used(rooms)) !== JSON.stringify(sh.rooms || [])) set.rooms = used(rooms);
     if (JSON.stringify(used(fol)) !== JSON.stringify(sh.followers || [])) set.followers = used(fol);
-    const lord = ppl.find(p => p.id === f.lord.value) || null;
+    const lord = ppl.find(p => p.id === f.lord.value) || (f.lord.value && f.lord.value === sh.lordId ? { id: sh.lordId, name: sh.lordName } : null);
     if ((lord?.id || '') !== (sh.lordId || '')) { set.lordId = lord?.id || ''; set.lordName = lord?.name || ''; }
     if (!Object.keys(set).length && S.sh) return '';
     const l = await link(); if (!l) return "Can't reach your table: pick it in the launcher and sign in.";
@@ -256,11 +256,11 @@ function strongholdEditor() {
     fbox.querySelectorAll('[data-fi]').forEach(i => { fol[+i.dataset.fi][i.dataset.k] = i.value.trim(); });
   };
   const draw = () => {
-    box.innerHTML = rooms.length ? `<table class="party-table"><thead><tr><th>Room</th><th>Standing order</th><th>Damaged?</th><th>Notes / stores</th><th></th></tr></thead><tbody>${rooms.map((r, i) => `<tr>
+    box.innerHTML = rooms.length ? `<table data-noresize class="pf-table"><thead><tr><th>Room</th><th>Standing order</th><th>Damaged?</th><th>Notes / stores</th><th></th></tr></thead><tbody>${rooms.map((r, i) => `<tr>
       <td><input data-ri="${i}" data-k="name" value="${esc(r.name)}" aria-label="Room"></td><td><input data-ri="${i}" data-k="order" value="${esc(r.order)}" aria-label="Standing order"></td>
       <td><input type="checkbox" data-ri="${i}" data-k="damaged" ${r.damaged ? 'checked' : ''} aria-label="Damaged"></td><td><input data-ri="${i}" data-k="notes" value="${esc(r.notes)}" aria-label="Notes or stores"></td>
       <td><button type="button" class="link-btn" data-del-room="${i}">Remove</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No rooms yet.</p>';
-    fbox.innerHTML = fol.length ? `<table class="party-table"><thead><tr><th>Follower</th><th>Role</th><th>Personality / perk / notes</th><th></th></tr></thead><tbody>${fol.map((x, i) => `<tr>
+    fbox.innerHTML = fol.length ? `<table data-noresize class="pf-table"><thead><tr><th>Follower</th><th>Role</th><th>Personality / perk / notes</th><th></th></tr></thead><tbody>${fol.map((x, i) => `<tr>
       <td><input data-fi="${i}" data-k="name" value="${esc(x.name)}" aria-label="Follower"></td><td><input data-fi="${i}" data-k="role" value="${esc(x.role)}" aria-label="Role"></td>
       <td><input data-fi="${i}" data-k="notes" value="${esc(x.notes)}" aria-label="Personality, perk or notes"></td><td><button type="button" class="link-btn" data-del-fol="${i}">Remove</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No followers yet.</p>';
   };
@@ -288,7 +288,7 @@ function takeTurn() {
   const { esc } = D, sh = S.sh || {}, c = D.campaign(), rooms = sh.rooms || [], n = (c.shTurns || []).length + 1;
   const at = (c.shLastAt ?? D.now()) + every() * D.C.DAY;
   dialog(`<h2>Stronghold turn ${n}</h2><p class="muted small">${esc(sh.name || 'The stronghold')} · ${esc(D.C.fmtShort(Math.min(at, D.now())))}. Give orders, pay upkeep, collect results.</p>
-    <table class="party-table"><thead><tr><th>Room</th><th>Order</th><th>What came of it</th></tr></thead><tbody>
+    <table data-noresize class="pf-table"><thead><tr><th>Room</th><th>Order</th><th>What came of it</th></tr></thead><tbody>
     ${rooms.map((r, i) => `<tr><td><b>${esc(r.name)}</b>${r.damaged ? ' <span class="badge">Damaged</span>' : ''}</td><td><input name="o${i}" value="${esc(r.order || '')}" placeholder="Maintain" aria-label="${esc(r.name)}'s order"></td><td><input name="r${i}" placeholder="Result" aria-label="What ${esc(r.name)} produced"></td></tr>`).join('') || '<tr><td colspan="3" class="muted">No rooms on the record sheet yet.</td></tr>'}</tbody></table>
     <div class="field-row"><label class="field"><span>Upkeep paid</span><input name="upkeep" value="${esc(sh.upkeep || '')}" maxlength="60"></label>
       <label class="field"><span>Treasury after this turn</span><input name="treasury" value="${esc(sh.treasury || '')}" maxlength="60" placeholder="${esc(sh.treasury || '')}"></label></div>
