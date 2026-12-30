@@ -8,7 +8,7 @@
 //   campaign.shLastAt: in-game minutes of the last turn (or when turns started); campaign.shEvery: days between turns
 
 let D = null; // { core, esc, toast, render, now, C, campaign, saveCampaign, loot, saveLoot, uid, confirmBox }
-const S = { tr: null, sh: null, tid: '', stop: null, starting: false };
+const S = { tr: null, sh: null, tid: '', cid: '', stop: null, starting: false };
 export function init(deps) { D = deps; }
 
 async function pass() {
@@ -19,20 +19,23 @@ async function link() {
   const core = D.core(), tid = core?.currentTable?.()?.id;
   if (!tid || core?.tableRole?.() !== 'dm') return null;
   const token = await pass(); if (!token) return null;
+  const cid = D.campaign()?.id || ''; if (!cid) return null;
   const [T, TR, SH] = await Promise.all([core.tables(), import('/core/treasury.js'), import('/core/stronghold.js')]);
-  return { T, TR, SH, tid, token };
+  return { T, TR, SH, tid, token, cid };
 }
-/** Watch the table's treasury and stronghold (once per table) */
+/** Watch this campaign's treasury and stronghold (once per campaign) */
 export async function watch() {
-  const tid = D.core()?.currentTable?.()?.id || '';
-  if (S.starting || (S.stop && S.tid === tid)) return;
-  S.stop?.(); Object.assign(S, { tr: null, sh: null, tid, stop: null });
+  const tid = D.core()?.currentTable?.()?.id || '', cid = D.campaign()?.id || '';
+  if (S.starting || (S.stop && S.tid === tid && S.cid === cid)) return;
+  S.stop?.(); Object.assign(S, { tr: null, sh: null, tid, cid, stop: null });
   if (!tid) return;
   S.starting = true;
   try {
     const l = await link(); if (!l) { setTimeout(() => { S.starting = false; watch(); }, 30000); return; }
-    const a = l.T.watchTreasury(l.token, tid, v => { S.tr = v || null; D.render(); linkOld(); });
-    const b = l.T.watchLorePart(l.token, tid, 'stronghold', v => { S.sh = v || null; D.render(); });
+    // the ones from before each campaign had its own go to their campaign first
+    await l.T.moveOldParts?.(l.token, tid, l.TR.oldOwner(D.core()?.cachedParty?.() || [])).catch(() => {});
+    const a = l.T.watchTreasury(l.token, tid, v => { S.tr = v || null; D.render(); linkOld(); }, cid);
+    const b = l.T.watchLorePart(l.token, tid, 'stronghold', v => { S.sh = v || null; D.render(); }, cid);
     S.stop = () => { a(); b(); };
   } finally { S.starting = false; }
 }
@@ -157,7 +160,7 @@ const coinsFrom = f => Object.fromEntries(['pp', 'gp', 'ep', 'sp', 'cp'].map(k =
 const pick = (name, list, cur = '') => `<select name="${name}">${list.map(p => `<option value="${D.esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${D.esc(p.name)}</option>`).join('')}</select>`;
 async function change(req) {
   const l = await link(); if (!l) { D.toast("Can't reach your table: pick it in the launcher and sign in."); return { ok: false }; }
-  const id = `sn${D.uid()}`, r = await l.TR.change(l.T, l.token, l.tid, { id, dm: true, ...req });
+  const id = `sn${D.uid()}`, r = await l.TR.change(l.T, l.token, l.tid, { id, dm: true, ...req }, l.cid);
   if (!r.ok) return r;
   // handed to a character: onto their sheet
   const to = req.to && party().find(p => p.id === req.to.id);
@@ -265,7 +268,7 @@ function strongholdEditor() {
     if ((lord?.id || '') !== (sh.lordId || '')) { set.lordId = lord?.id || ''; set.lordName = lord?.name || ''; }
     if (!Object.keys(set).length && S.sh) return '';
     const l = await link(); if (!l) return "Can't reach your table: pick it in the launcher and sign in.";
-    const r = await l.SH.change(l.T, l.token, l.tid, { id: `sne${D.uid()}`, set, dm: true });
+    const r = await l.SH.change(l.T, l.token, l.tid, { id: `sne${D.uid()}`, set, dm: true }, l.cid);
     if (!r.ok) return `Not saved: ${r.why}.`;
     D.toast('Stronghold saved.'); return '';
   });
@@ -326,7 +329,7 @@ function takeTurn() {
     if (f.keep.checked) set.rooms = rooms.map((r, i) => ({ ...r, order: rs[i].order || r.order }));
     if (Object.keys(set).length) {
       const l = await link();
-      const r = l ? await l.SH.change(l.T, l.token, l.tid, { id: `snt${t.id}`, set, dm: true }) : { ok: false };
+      const r = l ? await l.SH.change(l.T, l.token, l.tid, { id: `snt${t.id}`, set, dm: true }, l.cid) : { ok: false };
       if (!r.ok) D.toast("Turn logged, but the record sheet couldn't be updated right now.");
     }
     D.toast(`Turn ${n} logged.`); D.render(); return '';
